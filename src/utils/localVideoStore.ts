@@ -31,6 +31,7 @@ function openVideoDB(): Promise<IDBDatabase> {
     };
 
     request.onsuccess = () => resolve(request.result);
+    request.onblocked = () => reject(new Error('Local storage is temporarily busy in another tab.'));
     request.onerror = () => reject(request.error ?? new Error('Failed to open local video storage.'));
   });
 }

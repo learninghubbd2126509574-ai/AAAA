@@ -51,8 +51,10 @@ interface StudioTheme {
   border: string;
   accent: string;
   accentBg: string;
+  accentGroupHoverBg: string;
   commentUser: string;
   cardBg: string;
+  cardBgHex: string;
   gradFrom: string;
   rimGradient: string;
   rimSheen: string;
@@ -74,8 +76,10 @@ const THEMES: StudioTheme[] = [
     border: 'border-sky-400/15',
     accent: 'text-sky-400',
     accentBg: 'bg-sky-500',
+    accentGroupHoverBg: 'group-hover:bg-sky-500',
     commentUser: 'text-sky-300',
     cardBg: 'bg-[#0d152a]',
+    cardBgHex: '#0d152a',
     gradFrom: 'from-sky-500',
     rimGradient: 'linear-gradient(135deg, rgba(56,189,248,0.65) 0%, rgba(99,102,241,0.45) 50%, rgba(16,185,129,0.5) 100%)',
     rimSheen: 'linear-gradient(90deg, transparent 0%, rgba(125,211,252,0.85) 50%, transparent 100%)',
@@ -95,8 +99,10 @@ const THEMES: StudioTheme[] = [
     border: 'border-fuchsia-400/20',
     accent: 'text-fuchsia-400',
     accentBg: 'bg-fuchsia-600',
+    accentGroupHoverBg: 'group-hover:bg-fuchsia-600',
     commentUser: 'text-fuchsia-300',
     cardBg: 'bg-[#170c2b]',
+    cardBgHex: '#170c2b',
     gradFrom: 'from-fuchsia-500',
     rimGradient: 'linear-gradient(135deg, rgba(232,121,249,0.68) 0%, rgba(139,92,246,0.5) 50%, rgba(244,63,94,0.52) 100%)',
     rimSheen: 'linear-gradient(90deg, transparent 0%, rgba(245,208,254,0.85) 50%, transparent 100%)',
@@ -116,8 +122,10 @@ const THEMES: StudioTheme[] = [
     border: 'border-white/10',
     accent: 'text-slate-300',
     accentBg: 'bg-slate-600',
+    accentGroupHoverBg: 'group-hover:bg-slate-600',
     commentUser: 'text-slate-200',
     cardBg: 'bg-[#121620]',
+    cardBgHex: '#121620',
     gradFrom: 'from-slate-400',
     rimGradient: 'linear-gradient(135deg, rgba(226,232,240,0.35) 0%, rgba(148,163,184,0.2) 50%, rgba(56,189,248,0.3) 100%)',
     rimSheen: 'linear-gradient(90deg, transparent 0%, rgba(226,232,240,0.75) 50%, transparent 100%)',
@@ -137,8 +145,10 @@ const THEMES: StudioTheme[] = [
     border: 'border-amber-400/20',
     accent: 'text-amber-400',
     accentBg: 'bg-amber-500',
+    accentGroupHoverBg: 'group-hover:bg-amber-500',
     commentUser: 'text-amber-300',
     cardBg: 'bg-[#14110a]',
+    cardBgHex: '#14110a',
     gradFrom: 'from-amber-400',
     rimGradient: 'linear-gradient(135deg, rgba(251,191,36,0.72) 0%, rgba(245,158,11,0.38) 50%, rgba(253,230,138,0.58) 100%)',
     rimSheen: 'linear-gradient(90deg, transparent 0%, rgba(254,240,138,0.9) 50%, transparent 100%)',
@@ -188,6 +198,27 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetIdRef = useRef<string | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
+  const activeObjectUrlRef = useRef<string | null>(null);
+  const reactionTimersRef = useRef<number[]>([]);
+
+  const replaceActiveObjectUrl = (nextUrl: string | null) => {
+    if (activeObjectUrlRef.current && activeObjectUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(activeObjectUrlRef.current);
+    }
+    activeObjectUrlRef.current = nextUrl;
+    setActiveLocalUrl(nextUrl);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (activeObjectUrlRef.current) {
+        URL.revokeObjectURL(activeObjectUrlRef.current);
+        activeObjectUrlRef.current = null;
+      }
+      reactionTimersRef.current.forEach((id) => window.clearTimeout(id));
+      reactionTimersRef.current = [];
+    };
+  }, []);
 
   useEffect(() => {
     if (!storageNotice) return;
@@ -210,11 +241,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    let revokedUrl: string | null = null;
     let active = true;
 
+    // Immediately clear previous video URL to prevent stale-frame flash on fast meeting switch
+    replaceActiveObjectUrl(null);
+
     if (!selectedMeeting) {
-      setActiveLocalUrl(null);
       return;
     }
 
@@ -223,20 +255,19 @@ export default function App() {
         if (!active) return;
         if (record && record.blob) {
           const url = URL.createObjectURL(record.blob);
-          revokedUrl = url;
-          setActiveLocalUrl(url);
+          replaceActiveObjectUrl(url);
           setPreferLocal(true);
         } else {
-          setActiveLocalUrl(null);
+          replaceActiveObjectUrl(null);
         }
       })
       .catch(() => {
-        if (active) setActiveLocalUrl(null);
+        if (active) replaceActiveObjectUrl(null);
       });
 
     return () => {
       active = false;
-      if (revokedUrl) URL.revokeObjectURL(revokedUrl);
+      replaceActiveObjectUrl(null);
     };
   }, [selectedMeeting?.id]);
 
@@ -265,10 +296,8 @@ export default function App() {
       setLocalVideosMeta((prev) => ({ ...prev, [meetingId]: meta }));
 
       if (selectedMeeting?.id === meetingId) {
-        setActiveLocalUrl((prevUrl) => {
-          if (prevUrl) URL.revokeObjectURL(prevUrl);
-          return URL.createObjectURL(file);
-        });
+        const nextUrl = URL.createObjectURL(file);
+        replaceActiveObjectUrl(nextUrl);
         setPreferLocal(true);
       }
 
@@ -296,10 +325,7 @@ export default function App() {
         return next;
       });
       if (selectedMeeting?.id === meetingId) {
-        setActiveLocalUrl((prevUrl) => {
-          if (prevUrl) URL.revokeObjectURL(prevUrl);
-          return null;
-        });
+        replaceActiveObjectUrl(null);
         setPreferLocal(false);
       }
       setStorageNotice({ type: 'success', text: 'Removed offline video from browser storage.' });
@@ -339,9 +365,11 @@ export default function App() {
       left: 12 + Math.random() * 76,
     };
     setFloatingParticles((prev) => [...prev.slice(-10), newParticle]);
-    window.setTimeout(() => {
+    const timerId = window.setTimeout(() => {
       setFloatingParticles((prev) => prev.filter((p) => p.id !== newParticle.id));
+      reactionTimersRef.current = reactionTimersRef.current.filter((id) => id !== timerId);
     }, 1650);
+    reactionTimersRef.current.push(timerId);
   };
 
   const handleToggleMute = () => {
@@ -361,6 +389,8 @@ export default function App() {
       mute: isMuted ? '1' : '0',
       controls: '1',
       rel: '0',
+      fs: '1',
+      iv_load_policy: '3',
       playsinline: '1',
       modestbranding: '1',
       enablejsapi: '1',
@@ -548,10 +578,15 @@ export default function App() {
                       loading="lazy"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 opacity-85 group-hover:opacity-100"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#0d152a] via-black/35 to-transparent" />
+                    <div
+                      className="absolute inset-0"
+                      style={{
+                        background: `linear-gradient(to top, ${selectedTheme.cardBgHex} 0%, rgba(0,0,0,0.35) 55%, transparent 100%)`,
+                      }}
+                    />
 
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <div className={`w-12 h-12 rounded-full bg-black/55 border border-white/25 flex items-center justify-center group-hover:${selectedTheme.accentBg} group-hover:scale-110 transition-all duration-200`}>
+                      <div className={`w-12 h-12 rounded-full bg-black/55 border border-white/25 flex items-center justify-center ${selectedTheme.accentGroupHoverBg} group-hover:scale-110 transition-all duration-200`}>
                         <Play className="text-white fill-white ml-0.5" size={18} />
                       </div>
                     </div>
@@ -621,6 +656,23 @@ export default function App() {
               );
             })}
           </div>
+
+          {filteredMeetings.length === 0 && (
+            <div className="w-full py-16 flex flex-col items-center justify-center gap-3 text-center bg-white/[0.02] border border-white/[0.08] rounded-2xl">
+              <p className="text-sm font-display font-semibold text-white">No matching sessions found</p>
+              <p className="text-xs text-slate-400">Try clearing your search or switching the filter tab.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setFilterCategory('all');
+                }}
+                className={`mt-1 px-4 py-2 rounded-xl text-xs font-semibold text-white ${selectedTheme.accentBg} transition-opacity hover:opacity-90`}
+              >
+                Reset filters
+              </button>
+            </div>
+          )}
 
           <footer className="mt-8 pt-6 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
             <span>Unity Earning Network © 2026</span>
@@ -799,15 +851,12 @@ export default function App() {
               ))}
             </div>
 
-            {/* Fullscreen / Gold Theater Floating Bar */}
+            {/* Fullscreen / Gold Theater Floating Bar (aligned to exact video width) */}
             {selectedTheme.id === 'fullscreen' && (
-              <div className="w-full max-w-[1460px] mb-3 z-30 flex items-center justify-between px-4 py-2.5 bg-[#12100a] border border-amber-400/25 rounded-2xl shadow-xl">
+              <div className="w-full max-w-[1440px] mb-3 z-30 flex items-center justify-between px-4 py-2.5 bg-[#12100a] border border-amber-400/25 rounded-2xl shadow-xl">
                 <div className="flex items-center gap-3 min-w-0">
                   <button
-                    onClick={() => {
-                      setSelectedTheme(THEMES[0]);
-                      setSelectedMeeting(null);
-                    }}
+                    onClick={() => setSelectedMeeting(null)}
                     className="p-2 bg-amber-500/15 border border-amber-400/25 rounded-xl hover:bg-amber-500/25 text-amber-300 transition-colors"
                     title="Back to Session List"
                   >
